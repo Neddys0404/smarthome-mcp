@@ -1,0 +1,88 @@
+import base64
+import os
+from urllib.parse import parse_qs
+
+import httpx
+import paho.mqtt.client as mqtt
+from mcp.server.fastmcp import FastMCP
+from mcp.types import ImageContent, TextContent
+
+mcp = FastMCP("smarthome")
+
+MQTT_BROKER = os.environ["MQTT_BROKER"]
+MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
+MQTT_USER = os.environ.get("MQTT_USER") or None
+MQTT_PASS = os.environ.get("MQTT_PASS") or None
+BRIDGE_URL = os.environ.get("TAPO_BRIDGE_URL", "http://tapo-bridge:8080")
+API_KEY = os.environ["API_KEY"]
+
+
+def _publish(topic: str, payload: str) -> None:
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if MQTT_USER:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
+    client.connect(MQTT_BROKER, MQTT_PORT, timeout=5)
+    info = client.publish(topic, payload, qos=1)
+    info.wait_for_publish()
+    client.disconnect()
+
+
+@mcp.tool()
+def mqtt_publish(topic: str, payload: str) -> str:
+    """Publish a command to an MQTT topic on the home broker.
+    Use for smart home devices, e.g. topic='home/livingroom/light/set'
+    payload='{"state": "ON"}'."""
+    _publish(topic, payload)
+    return f"Published to {topic}: {payload}"
+
+
+@mcp.tool()
+async def camera_snapshot(stream: int = 1) -> list:
+    """Get a current still image (JPEG) from the home Tapo CCTV camera.
+    stream=1 is high resolution, stream=2 is low resolution."""
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(f"{BRIDGE_URL}/snapshot",
+                                params={"stream": stream, "api_key": API_KEY})
+    if resp.status_code != 200:
+        return [TextContent(type="text", text=f"Camera error {resp.status_code}: {resp.text}")]
+    return [
+        ImageContent(type="image", data=base64.b64encode(resp.content).decode(),
+                     mimeType="image/jpeg"),
+        TextContent(type="text", text=f"Snapshot from stream{stream} captured."),
+    ]
+
+
+class AuthMiddleware:
+    """Pure ASGI middleware: reject requests without a valid X-API-Key header."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        key = None
+        for name, value in (scope.get("headers") or []):
+            if name == b"x-api-key":
+                key = value.decode()
+                break
+        if key is None:
+            qs = scope.get("query_string", b"").decode()
+            key = parse_qs(qs).get("api_key", [None])[0]
+        if key != API_KEY:
+            body = b'{"error":"unauthorized"}'
+            await send({"type": "http.response.start", "status": 401,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    app = mcp.streamable_http_app()   # Starlette app, endpoint at /mcp
+    app.add_middleware(AuthMiddleware)
+    uvicorn.run(app, host="0.0.0.0", port=8000)
