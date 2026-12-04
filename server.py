@@ -52,6 +52,17 @@ async def camera_snapshot(stream: int = 1) -> list:
     ]
 
 
+@mcp.tool()
+async def camera_ptz(direction: str, duration: float = 1.0) -> list[TextContent]:
+    """Pan/tilt the home CCTV camera. direction: 'up', 'down', 'left' or
+    'right'. duration: how many seconds to move (default 1)."""
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.post(f"{BRIDGE_URL}/ptz",
+                                 params={"direction": direction, "duration": duration,
+                                         "api_key": API_KEY})
+    return [TextContent(type="text", text=f"PTZ {direction}: HTTP {resp.status_code} {resp.text}")]
+
+
 class AuthMiddleware:
     """Pure ASGI middleware: reject requests without a valid X-API-Key header."""
 
