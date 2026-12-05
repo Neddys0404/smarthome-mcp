@@ -9,6 +9,6 @@ services:
       MQTT_PORT: "${MQTT_PORT:-1883}"
       MQTT_USER: "${MQTT_USER:-}"
       MQTT_PASS: "${MQTT_PASS:-}"
-      TAPO_BRIDGE_URL: "http://<tapo-bridge-host>:8081"
+      TAPO_BRIDGE_URL: "${TAPO_BRIDGE_URL}"
       API_KEY: "${API_KEY}"
     restart: unless-stopped
