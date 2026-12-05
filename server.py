@@ -5,9 +5,17 @@ from urllib.parse import parse_qs
 import httpx
 import paho.mqtt.client as mqtt
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ImageContent, TextContent
 
-mcp = FastMCP("smarthome")
+# DNS-rebinding protection rejects non-localhost Host headers (421).
+# This server is LAN-only and protected by the API key middleware below.
+mcp = FastMCP(
+    "smarthome",
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=False,
+    ),
+)
 
 MQTT_BROKER = os.environ["MQTT_BROKER"]
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
