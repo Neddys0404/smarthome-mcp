@@ -94,6 +94,6 @@ class AuthMiddleware:
 if __name__ == "__main__":
     import uvicorn
 
-    app = mcp.streamable_http_app()   # Starlette app, endpoint at /mcp
+    app = mcp.sse_app()   # Changed from streamable_http_app to sse_app
     app.add_middleware(AuthMiddleware)
     uvicorn.run(app, host="0.0.0.0", port=8000)
