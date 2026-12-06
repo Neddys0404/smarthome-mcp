@@ -10,5 +10,6 @@ services:
       MQTT_USER: "${MQTT_USER:-}"
       MQTT_PASS: "${MQTT_PASS:-}"
       TAPO_BRIDGE_URL: "${TAPO_BRIDGE_URL}"
+      DASHBOARD_URL: "${DASHBOARD_URL:-http://192.168.0.52:8000}"
       API_KEY: "${API_KEY}"
     restart: unless-stopped
