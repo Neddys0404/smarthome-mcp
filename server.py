@@ -22,6 +22,7 @@ MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 MQTT_USER = os.environ.get("MQTT_USER") or None
 MQTT_PASS = os.environ.get("MQTT_PASS") or None
 BRIDGE_URL = os.environ.get("TAPO_BRIDGE_URL", "http://tapo-bridge:8080")
+DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "http://192.168.0.52:8000")
 API_KEY = os.environ["API_KEY"]
 
 
@@ -58,6 +59,53 @@ async def camera_snapshot(stream: int = 1) -> list:
                      mimeType="image/jpeg"),
         TextContent(type="text", text=f"Snapshot from stream{stream} captured."),
     ]
+
+
+@mcp.tool()
+async def list_switches() -> list:
+    """List all smart-home switch devices from the dashboard backend, with
+    current states, MQTT command topic and feedback topic. Call this first to
+    discover device ids and topics before using mqtt_publish."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(f"{DASHBOARD_URL}/api/devices/topics")
+    if resp.status_code != 200:
+        return [TextContent(type="text", text=f"Dashboard error {resp.status_code}: {resp.text}")]
+    data = resp.json()
+    lines = []
+    for d in data.get("devices", []):
+        names = d.get("switch_names") or []
+        states = d.get("states") or []
+        sw = ", ".join(
+            f"{names[i] if i < len(names) else 'Switch ' + str(i + 1)}: {'ON' if s else 'OFF'}"
+            for i, s in enumerate(states))
+        lines.append(
+            f"- {d.get('name') or d['id']} ({d['id']}) [{d.get('room')}] "
+            f"online={d.get('online')} | {sw}\n"
+            f"  command topic: {d['command_topic']} (payload: bitmask string, "
+            f"rightmost char = switch 1, e.g. '0011' = first two on)\n"
+            f"  feedback topic: {d['feedback_topic']} (device heartbeat, e.g. 'online, 0011')")
+    return [TextContent(type="text", text="Switch devices:\n" + "\n".join(lines))]
+
+
+@mcp.tool()
+async def set_switch(device_id: str, states: list[bool]) -> list:
+    """Set the full state of one multi-gang switch device via the dashboard
+    backend (sends ONE MQTT command). states = list of booleans per gang,
+    e.g. [true, false, true] = gang1 on, gang2 off, gang3 on.
+    Use list_switches first to get valid device ids."""
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.post(f"{DASHBOARD_URL}/api/devices/{device_id}/switches",
+                                 json={"states": states})
+    if resp.status_code != 200:
+        return [TextContent(type="text", text=f"Failed {resp.status_code}: {resp.text}")]
+    d = resp.json()
+    names = d.get("switch_names") or []
+    sw = ", ".join(f"{names[i] if i < len(names) else 'Switch ' + str(i + 1)}: {'ON' if s else 'OFF'}"
+                   for i, s in enumerate(d.get("states", [])))
+    return [TextContent(type="text",
+                        text=f"Command sent to {d.get('name') or device_id}. Requested state: {sw}. "
+                             f"Verify actuation via the feedback topic shown by list_switches "
+                             f"(device heartbeat, e.g. 'online, 0011').")]
 
 
 @mcp.tool()
